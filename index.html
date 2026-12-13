@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Tableau</title>
+<style>
+:root { color-scheme: dark; }
+body { font: 18px system-ui, -apple-system, sans-serif; background: #111; color: #eee; max-width: 760px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 22px; margin: 8px 0 16px; }
+.g { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 12px; }
+.c { background: #1c1c24; border: 1px solid #333; border-radius: 16px; padding: 16px; min-width: 0; }
+.n { font-size: 32px; font-weight: 800; }
+.l { color: #aaa; font-size: 14px; line-height: 1.5; }
+.bar { height: 16px; background: #333; border-radius: 8px; overflow: hidden; margin: 8px 0; }
+.bar div { height: 100%; background: #8b3dff; }
+i { display: inline-block; width: 16px; height: 16px; border-radius: 50%; margin: 3px; }
+i.ok { background: #2fbf71; } i.ep { background: #f5a524; } i.ko { background: #e5484d; }
+.vert { color: #2fbf71; } .rouge { color: #e5484d; } .orange { color: #f5a524; }
+button { font: 700 18px system-ui, sans-serif; background: #8b3dff; color: #fff; border: 0; border-radius: 14px; min-height: 48px; padding: 0 24px; margin: 0 0 16px; width: 100%; }
+table { width: 100%; margin-top: 8px; font-size: 14px; color: #bbb; border-collapse: collapse; }
+td { padding: 4px 0; }
+@media (max-width: 480px) { .g { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1 id="titre">Chargement…</h1>
+<button id="act">Mettre à jour</button>
+<div id="vue"></div>
+<div class="c" id="cmp" style="margin-top:12px" hidden></div>
+<script>
+(function () {
+  var K = null;
+  try {
+    if (location.hash.length > 20) { localStorage.setItem('tbv-k', location.hash.slice(1)); }
+    K = localStorage.getItem('tbv-k');
+  } catch (e) { K = location.hash.slice(1) || null; }
+  var vue = document.getElementById('vue'), titre = document.getElementById('titre'), cmp = document.getElementById('cmp');
+  function b64(s) { var b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); var u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function n(x) { return Number(x).toLocaleString('fr-FR'); }
+  function hm(t) { return new Date(t * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
+  function lire() { try { return JSON.parse(localStorage.getItem('tbv-releves') || '[]'); } catch (e) { return []; } }
+  function garder(S) { try { localStorage.setItem('tbv-releves', JSON.stringify(S.slice(-30))); } catch (e) {} }
+
+  async function charger(clic) {
+    if (!K) { titre.textContent = 'Lien incomplet'; vue.innerHTML = '<p class="l">Ouvre le lien complet que Claude t’a donné.</p>'; return; }
+    titre.textContent = 'Chargement…';
+    try {
+      var r = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
+      var j = await r.json();
+      var cle = await crypto.subtle.importKey('raw', b64(K), 'AES-GCM', false, ['decrypt']);
+      var clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(j.iv) }, cle, b64(j.ct));
+      afficher(JSON.parse(new TextDecoder().decode(clair)), clic);
+    } catch (e) {
+      titre.textContent = 'Lecture impossible';
+      vue.innerHTML = '<p class="l">Le lien ne correspond pas, ou la connexion a échoué. Réessaie.</p>';
+    }
+  }
+
+  function afficher(D, clic) {
+    titre.textContent = 'Voix des personnages · ' + new Date(D.t * 1000).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    var p = '';
+    for (var i = 0; i < D.etats.length; i++) p += '<i class="' + (D.etats[i] === 'ok' ? 'ok' : D.etats[i] === 'epuisee' ? 'ep' : 'ko') + '" title="Clé ' + (i + 1) + '"></i>';
+    var etat = D.marche ? '<b class="vert">En marche</b>' + (D.phase ? ' · ' + D.phase : '')
+      : D.fin && D.reste === 0 ? '<b class="vert">Fini</b>'
+      : D.quota ? '<b class="orange">En pause : quota du jour atteint</b><br>reprise possible à ' + hm(D.reprise)
+      : '<b class="rouge">Arrêté</b> à ' + hm(D.maj) + ' : Claude doit relancer';
+    vue.innerHTML =
+      '<div class="c"><div class="l">' + etat + '</div></div>' +
+      '<div class="c" style="margin-top:12px"><div class="l">Avancement</div><div class="n">' + D.pc + ' %</div><div class="bar"><div style="width:' + D.pc + '%"></div></div>' +
+      '<div class="l">' + n(D.faits) + ' sons faits depuis ce matin · ' + n(D.reste) + ' restent</div></div>' +
+      '<div class="g">' +
+      '<div class="c"><div class="l">Ce qui reste</div><table>' +
+        '<tr><td>Répliques sans son</td><td><b>' + n(D.sansSon) + '</b></td></tr>' +
+        '<tr><td>Voix robotiques à refaire</td><td><b>' + n(D.refaire) + '</b></td></tr>' +
+        '<tr><td>Lues par une voix d’homme</td><td><b>' + n(D.generique) + '</b></td></tr></table></div>' +
+      '<div class="c"><div class="l">Rythme (dernière heure)</div><div class="n">' + n(D.vitesse) + '</div><div class="l">sons par heure</div></div>' +
+      '<div class="c"><div class="l">Temps restant</div><div class="n">' + (D.vitesse > 0 ? D.heures + ' h' : '—') + '</div><div class="l">' + (D.vitesse > 0 ? 'fin vers ' + hm(D.t + D.heures * 3600) : 'calcul après quelques minutes') + '</div></div>' +
+      '<div class="c"><div class="l">Clés Gemini</div><div class="n">' + D.ok + ' / ' + D.etats.length + '</div><div>' + p + '</div>' +
+        '<div class="l"><span class="vert">●</span> ' + D.ok + ' marchent · <span class="orange">●</span> ' + D.ep + ' épuisées aujourd’hui · <span class="rouge">●</span> ' + D.ko + ' refusées</div></div>' +
+      '</div>' +
+      '<p class="l">Les chiffres sont recalculés chaque minute sur le PC et envoyés ici toutes les 5 minutes.</p>';
+
+    var S = lire(), ref = S.length ? S[S.length - 1] : null;
+    if (clic) {
+      if (ref && ref.t === D.t) ref = S.length > 1 ? S[S.length - 2] : null;
+      else { S.push({ t: D.t, faits: D.faits, reste: D.reste, ok: D.ok }); garder(S); }
+    }
+    var h = '';
+    if (ref && ref.t !== D.t) {
+      var dif = D.faits - ref.faits;
+      h = '<div class="l">Depuis le relevé de ' + hm(ref.t) + '</div><div class="n ' + (dif > 0 ? 'vert' : 'rouge') + '">' + (dif >= 0 ? '+' : '') + n(dif) + ' sons</div>';
+    } else {
+      h = '<div class="l">Touche « Mettre à jour » : chaque appui garde un relevé. Le suivant affiche la différence.</div>';
+    }
+    if (S.length) {
+      h += '<table><tr style="color:#888"><td>Heure</td><td>Faits</td><td>Reste</td><td>Clés</td></tr>' + S.slice().reverse().slice(0, 8).map(function (s) {
+        return '<tr><td>' + hm(s.t) + '</td><td>' + n(s.faits) + '</td><td>' + n(s.reste) + '</td><td>' + s.ok + '</td></tr>';
+      }).join('') + '</table>';
+    }
+    cmp.innerHTML = h; cmp.hidden = false;
+  }
+
+  document.getElementById('act').onclick = function () { charger(true); };
+  charger(false);
+  setInterval(function () { charger(false); }, 120000);
+})();
+</script>
+</body>
+</html>
